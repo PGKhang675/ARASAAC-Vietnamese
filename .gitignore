@@ -1,0 +1,11 @@
+# Local environment
+venv/
+.venv/
+env/
+
+# Data and Assets
+output/
+
+# OS specific files
+.DS_Store
+Thumbs.db
