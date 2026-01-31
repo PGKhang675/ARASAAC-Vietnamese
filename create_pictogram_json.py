@@ -2,15 +2,37 @@ import requests
 import json
 import os
 
-def generate_pictogram_json(limit=100, resolution="500"):
+# --- Configuration ---
+OUTPUT_DIR = "./output"
+RAW_FILE = os.path.join(OUTPUT_DIR, "raw_data.json")
+PROCESSED_FILE = os.path.join(OUTPUT_DIR, "pictograms.json")
+
+def fetch_raw_pictograms():
+    """Fetches raw data from the ARASAAC API and saves it to a file."""
     api_url = "https://api.arasaac.org/v1/pictograms/all/en"
-    output_dir = "./output"
-    output_file = os.path.join(output_dir, "pictograms.json")
     
-    # Create the output directory if it doesn't exist
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
-        print(f"Created directory: {output_dir}")
+    if not os.path.exists(OUTPUT_DIR):
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+    
+    print("Fetching raw metadata from ARASAAC API...")
+    try:
+        response = requests.get(api_url)
+        response.raise_for_status()
+        raw_data = response.json()
+        
+        with open(RAW_FILE, 'w', encoding='utf-8') as f:
+            json.dump(raw_data, f, ensure_ascii=False, indent=4)
+            
+        print(f"Success! Raw data saved to {RAW_FILE}.")
+    except Exception as e:
+        print(f"An error occurred while fetching: {e}")
+
+def process_raw_pictograms(limit=100, resolution="500"):
+    """Reads raw data from disk, processes fields, and saves the formatted JSON."""
+    
+    if not os.path.exists(RAW_FILE):
+        print(f"Error: {RAW_FILE} not found. Please run fetch_raw_pictograms() first.")
+        return
 
     # Word type mapping
     type_labels = {
@@ -18,18 +40,18 @@ def generate_pictogram_json(limit=100, resolution="500"):
         2: "Noun",
         3: "Verb",
         4: "Adjective",
-        5: "Expressions", 
+        5: "Expression", 
         6: "Functional", 
     }
-    
-    print(f"Fetching pictogram metadata from ARASAAC API...")
+
+    print(f"Processing raw data into {PROCESSED_FILE}...")
     
     try:
-        response = requests.get(api_url)
-        response.raise_for_status()
-        data = response.json()
+        with open(RAW_FILE, 'r', encoding='utf-8') as f:
+            raw_data = json.load(f)
         
-        pictograms_subset = data[:limit]
+        # Take the subset to process
+        pictograms_subset = raw_data[:limit]
         formatted_data = []
 
         for pic in pictograms_subset:
@@ -49,7 +71,6 @@ def generate_pictogram_json(limit=100, resolution="500"):
             # Construct URL
             img_url = f"https://static.arasaac.org/pictograms/{pic_id}/{pic_id}_{resolution}.png"
             
-            # Add to list
             formatted_data.append({
                 "id": pic_id,
                 "english": keyword,
@@ -61,14 +82,50 @@ def generate_pictogram_json(limit=100, resolution="500"):
                 "url": img_url
             })
 
-        # Save to JSON (This creates/overwrites the file)
-        with open(output_file, 'w', encoding='utf-8') as f:
+        with open(PROCESSED_FILE, 'w', encoding='utf-8') as f:
             json.dump(formatted_data, f, ensure_ascii=False, indent=4)
             
-        print(f"Success! {len(formatted_data)} enriched entries saved to {output_file}.")
+        print(f"Success! {len(formatted_data)} entries processed and saved.")
 
     except Exception as e:
-        print(f"An error occurred: {e}")
+        print(f"An error occurred during processing: {e}")
+
+def create_pictograms_from_cate(categories, output_filename="filtered_pictograms.json"):
+    input_file = PROCESSED_FILE  # Use the processed file path
+    output_path = os.path.join(OUTPUT_DIR, output_filename)
+    
+    # 1. Load the existing master JSON
+    if not os.path.exists(input_file):
+        print(f"Error: {input_file} not found. Run process_raw_pictograms() first.")
+        return
+
+    with open(input_file, 'r', encoding='utf-8') as f:
+        master_data = json.load(f)
+
+    # 2. Normalize input categories to lowercase for reliable matching
+    search_set = set(c.lower().strip() for c in categories)
+
+    filtered_data = []
+
+    for item in master_data:
+        # Get item categories and convert them all to lowercase
+        item_categories = item.get('categories', [])
+        item_cats_lower = set(c.lower().strip() for c in item_categories)
+        
+        # 3. Perform the Strict AND check: 
+        # Does the item contain ALL the categories in our search set?
+        if search_set.issubset(item_cats_lower):
+            filtered_data.append(item)
+
+    # 4. Save the filtered results
+    with open(output_path, 'w', encoding='utf-8') as f:
+        json.dump(filtered_data, f, ensure_ascii=False, indent=4)
+
+    print(f"Success! Found {len(filtered_data)} items matching all categories in {categories}.")
+    print(f"Saved to {output_path}")
 
 if __name__ == "__main__":
-    generate_pictogram_json()
+    # generate_pictogram_json()
+    fetch_raw_pictograms()
+    process_raw_pictograms(limit=100000, resolution="500")
+    create_pictograms_from_cate(categories=["core vocabulary-communication"],  output_filename="core_comm_pics.json")
